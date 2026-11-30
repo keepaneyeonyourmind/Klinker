@@ -17,7 +17,10 @@ data class DemoOrder(
 )
 
 /** Клиент локального учебного сервера. */
-class DemoApi(private val baseUrl: String = BuildConfig.DEMO_API_URL) {
+class DemoApi(
+    private val baseUrl: String = BuildConfig.DEMO_API_URL,
+    private val token: String? = null,
+) {
     fun products(): List<DemoProduct> = JSONArray(request("GET", "/api/products")).let { array ->
         (0 until array.length()).map { index ->
             val json = array.getJSONObject(index)
@@ -53,12 +56,14 @@ class DemoApi(private val baseUrl: String = BuildConfig.DEMO_API_URL) {
         driverName = if (json.isNull("driverName")) null else json.getString("driverName"),
     )
 
-    private fun request(method: String, path: String, body: JSONObject? = null): String {
+    internal fun request(method: String, path: String, body: JSONObject? = null): String {
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 5000
             readTimeout = 5000
+            instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
         try {
             if (body != null) {
@@ -71,7 +76,7 @@ class DemoApi(private val baseUrl: String = BuildConfig.DEMO_API_URL) {
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(response).optString("message") }.getOrNull().orEmpty()
-                throw ApiException(detail.ifBlank { "Сервер вернул ошибку ($status)." }, uncertain = status >= 500)
+                throw ApiException(detail.ifBlank { "Сервер вернул ошибку ($status)." }, uncertain = status >= 500, status = status)
             }
             return response
         } catch (e: ApiException) {
@@ -84,7 +89,12 @@ class DemoApi(private val baseUrl: String = BuildConfig.DEMO_API_URL) {
     }
 }
 
-class ApiException(message: String, cause: Throwable? = null, val uncertain: Boolean = false) : IOException(message, cause)
+class ApiException(
+    message: String,
+    cause: Throwable? = null,
+    val uncertain: Boolean = false,
+    val status: Int? = null,
+) : IOException(message, cause)
 
 
 

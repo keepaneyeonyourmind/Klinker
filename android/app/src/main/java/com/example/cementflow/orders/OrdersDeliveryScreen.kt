@@ -1,13 +1,8 @@
 package com.example.cementflow.orders
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,13 +34,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.cementflow.CementAccent
 import com.example.cementflow.CementControlShape
@@ -59,41 +51,43 @@ import com.example.cementflow.GlassScreen
 import com.example.cementflow.OrdersIcon
 import com.example.cementflow.RedGlassPanel
 import com.example.cementflow.ScreenHeading
+import com.example.cementflow.auth.AppSession
+import com.example.cementflow.auth.LocalNetworkAccess
+import com.example.cementflow.auth.NetworkPermissionPanel
+import com.example.cementflow.auth.UserRole
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Демонстрация заказов и доставки без авторизации; это не персональные данные. */
 @Composable
-internal fun OrdersDeliveryScreen(onTabSelected: (CementTab) -> Unit) {
-    val context = LocalContext.current
-    var allowed by remember { mutableStateOf(Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> allowed = granted }
-    if (allowed) {
-        OrdersDeliveryContent(onTabSelected)
-    } else {
+internal fun OrdersDeliveryScreen(
+    session: AppSession,
+    access: LocalNetworkAccess,
+    onTabSelected: (CementTab) -> Unit,
+    onSessionExpired: () -> Unit,
+) {
+    if (session.profile.role == UserRole.ADMIN || !access.allowed) {
         GlassScreen(CementTab.ORDERS, onTabSelected) {
             ScreenHeading("Заказы и доставка")
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Доступ к учебному серверу", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = CementInk)
-                    Text("Чтобы открыть заказы и доставку, разрешите приложению подключаться к локальной сети. Данные используются только для учебной демонстрации.", color = CementMuted)
-                    Button(
-                        onClick = { launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) },
-                        shape = CementControlShape,
-                    ) { Text("Разрешить доступ") }
+            if (session.profile.role == UserRole.ADMIN) {
+                GlassPanel(Modifier.fillMaxWidth()) {
+                    Text("Заказы доступны заказчикам и сотрудникам.", Modifier.padding(18.dp))
                 }
+            } else {
+                NetworkPermissionPanel(access)
             }
         }
+    } else {
+        OrdersDeliveryContent(session, onTabSelected, onSessionExpired)
     }
 }
 
 @Composable
-private fun OrdersDeliveryContent(onTabSelected: (CementTab) -> Unit) {
-    val api = remember { DemoApi() }
+private fun OrdersDeliveryContent(session: AppSession, onTabSelected: (CementTab) -> Unit, onSessionExpired: () -> Unit) {
+    val api = remember(session.token) { DemoApi(token = session.token) }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val alive = remember { AtomicBoolean(true) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var isStaff by rememberSaveable { mutableStateOf(false) }
+    val isStaff = session.profile.role == UserRole.EMPLOYEE
     var showForm by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     BackHandler(enabled = busy) { }
@@ -125,6 +119,10 @@ private fun OrdersDeliveryContent(onTabSelected: (CementTab) -> Unit) {
                 if (alive.get()) {
                     busy = false
                     outcome.onSuccess(success).onFailure { cause ->
+                        if (cause is ApiException && cause.status == 401) {
+                            onSessionExpired()
+                            return@onFailure
+                        }
                         error = if (mutating && (cause !is ApiException || cause.uncertain)) {
                             "Нет связи с сервером; результат операции неизвестен. Обновите список заказов перед повтором."
                         } else if (cause is ApiException) cause.message else "Не удалось обработать ответ сервера. Попробуйте обновить список."
@@ -144,7 +142,7 @@ private fun OrdersDeliveryContent(onTabSelected: (CementTab) -> Unit) {
             if (value.none { it.id == selectedProduct }) selectedProduct = value.firstOrNull()?.id
         }
     }
-    LaunchedEffect(isStaff, showForm) {
+    LaunchedEffect(session.token, showForm) {
         if (showForm && !isStaff) refreshProducts() else refreshOrders()
     }
 
@@ -153,14 +151,9 @@ private fun OrdersDeliveryContent(onTabSelected: (CementTab) -> Unit) {
         RedGlassPanel(
             label = "Учебные заказы",
             title = if (isStaff) "Режим сотрудника" else "Режим клиента",
-            detail = "Обе роли видят общий список заказов. Авторизации нет.",
+            detail = if (isStaff) "Заказы твоей рабочей области." else "Твои заказы и их доставка.",
             minHeight = 138.dp,
         )
-        OrderRoleSelector(isStaff, enabled = !busy) { staff ->
-            isStaff = staff
-            showForm = false
-            notice = null
-        }
         if (busy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -277,30 +270,6 @@ private fun OrdersDeliveryContent(onTabSelected: (CementTab) -> Unit) {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OrderRoleSelector(isStaff: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
-    GlassPanel(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(false to "Клиент", true to "Сотрудник").forEach { (staff, title) ->
-                val selected = isStaff == staff
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f).clip(CementControlShape)
-                        .background(if (selected) CementSelection else Color.Transparent)
-                        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton) {
-                            if (!selected) onSelect(staff)
-                        }
-                        .padding(horizontal = 4.dp, vertical = 14.dp),
-                    color = if (selected) CementAccent else CementMuted,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }

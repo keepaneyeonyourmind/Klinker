@@ -1,5 +1,6 @@
 ﻿# Локальный запуск учебного сервера в текущем сеансе Windows.
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($env:CEMENTFLOW_AUTH_KEY)) { throw 'Задайте CEMENTFLOW_AUTH_KEY для учебного стенда. См. AUTH.md.' }
 $secretPath = Join-Path $env:LOCALAPPDATA 'CementFlow\postgres-app.secure'
 if (-not (Test-Path -LiteralPath $secretPath)) { throw 'Не найден зашифрованный пароль учебной базы для текущего пользователя Windows.' }
 $javaPath = Join-Path $env:LOCALAPPDATA 'Programs\Android Studio\jbr'

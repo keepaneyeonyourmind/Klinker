@@ -3,8 +3,10 @@ package ru.cementflow.server
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import ru.cementflow.server.auth.SignedInAccount
 import java.math.BigDecimal
 
 class CreateOrderRequest {
@@ -25,20 +27,31 @@ class OrderController(private val orders: OrderService) {
     fun products(): List<Product> = orders.products()
 
     @GetMapping("/orders")
-    fun orders(): List<OrderView> = orders.orders()
+    fun orders(@AuthenticationPrincipal account: SignedInAccount): List<OrderView> = orders.orders(account)
 
     @GetMapping("/orders/{id}")
-    fun order(@PathVariable("id") id: Long): OrderView = orders.get(id)
+    fun order(@AuthenticationPrincipal account: SignedInAccount, @PathVariable("id") id: Long): OrderView =
+        orders.get(account, id)
 
     @PostMapping("/orders")
-    fun create(@RequestBody request: CreateOrderRequest): ResponseEntity<OrderView> =
-        ResponseEntity.status(HttpStatus.CREATED).body(orders.create(OrderRules.validate(request.productId, request.quantity, request.customerName, request.phone, request.address)))
+    fun create(@AuthenticationPrincipal account: SignedInAccount, @RequestBody request: CreateOrderRequest): ResponseEntity<OrderView> {
+        val details = OrderRules.validate(request.productId, request.quantity, request.customerName, request.phone, request.address)
+        return ResponseEntity.status(HttpStatus.CREATED).body(orders.create(account, details))
+    }
 
     @PostMapping("/orders/{id}/assign")
-    fun assign(@PathVariable("id") id: Long, @RequestBody request: AssignRequest): OrderView = orders.assign(id, request.driverName)
+    fun assign(
+        @AuthenticationPrincipal account: SignedInAccount,
+        @PathVariable("id") id: Long,
+        @RequestBody request: AssignRequest,
+    ): OrderView = orders.assign(account, id, request.driverName)
 
     @PostMapping("/orders/{id}/status")
-    fun status(@PathVariable("id") id: Long, @RequestBody request: StatusRequest): OrderView = orders.changeStatus(id, request.status)
+    fun status(
+        @AuthenticationPrincipal account: SignedInAccount,
+        @PathVariable("id") id: Long,
+        @RequestBody request: StatusRequest,
+    ): OrderView = orders.changeStatus(account, id, request.status)
 }
 
 @RestControllerAdvice

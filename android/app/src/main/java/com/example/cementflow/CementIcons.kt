@@ -14,7 +14,20 @@ internal val CementTab.icon: ImageVector
         CementTab.HOME -> HomeIcon
         CementTab.CALCULATOR -> CalculatorIcon
         CementTab.ORDERS -> OrdersIcon
+        CementTab.PROFILE -> ProfileIcon
     }
+
+private val ProfileIcon = cementIcon("Profile") {
+    moveTo(12f, 4f)
+    quadTo(16f, 4f, 16f, 8f)
+    quadTo(16f, 12f, 12f, 12f)
+    quadTo(8f, 12f, 8f, 8f)
+    quadTo(8f, 4f, 12f, 4f)
+    close()
+    moveTo(4f, 20f)
+    quadTo(4f, 15f, 12f, 15f)
+    quadTo(20f, 15f, 20f, 20f)
+}
 
 private val HomeIcon = cementIcon("Home") {
     moveTo(3.5f, 10.5f)

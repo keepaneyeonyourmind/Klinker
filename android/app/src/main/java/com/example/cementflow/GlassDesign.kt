@@ -73,6 +73,7 @@ internal enum class CementTab(val label: String) {
     HOME("Главная"),
     CALCULATOR("Расчёт"),
     ORDERS("Заказы"),
+    PROFILE("Профиль"),
 }
 
 @Composable

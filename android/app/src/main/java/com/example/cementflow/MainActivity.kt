@@ -1,11 +1,14 @@
 package com.example.cementflow
 
+import android.app.Application
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,10 +39,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.cementflow.auth.AccountFlow
+import com.example.cementflow.auth.AccountPage
+import com.example.cementflow.auth.AuthApi
+import com.example.cementflow.auth.AuthScreen
+import com.example.cementflow.auth.KeystoreSessionStore
+import com.example.cementflow.auth.ProfileScreen
+import com.example.cementflow.auth.rememberLocalNetworkAccess
 import com.example.cementflow.calculator.ConcreteCalculatorScreen
 import com.example.cementflow.orders.OrdersDeliveryScreen
 
 class MainActivity : ComponentActivity() {
+    private val account: AccountSessionModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val transparent = android.graphics.Color.TRANSPARENT
@@ -47,23 +63,44 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             MaterialTheme(colorScheme = CementColors) {
+                val flow = account.flow
+                val access = rememberLocalNetworkAccess()
+                LaunchedEffect(access.allowed) { flow.restore(access.allowed) }
+                val page = flow.page
+                SideEffect {
+                    if (page is AccountPage.Active) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
                 var tab by rememberSaveable { mutableStateOf(CementTab.HOME) }
-                val onTabSelected: (CementTab) -> Unit = { tab = it }
-                BackHandler(enabled = tab != CementTab.HOME) { tab = CementTab.HOME }
-                when (tab) {
-                    CementTab.HOME -> HomeScreen(onTabSelected)
-                    CementTab.CALCULATOR -> ConcreteCalculatorScreen(onTabSelected)
-                    CementTab.ORDERS -> OrdersDeliveryScreen(onTabSelected)
+                if (page is AccountPage.Active) {
+                    val onTabSelected: (CementTab) -> Unit = { tab = it }
+                    BackHandler(enabled = tab != CementTab.HOME) { tab = CementTab.HOME }
+                    when (tab) {
+                        CementTab.HOME -> HomeScreen(onTabSelected)
+                        CementTab.CALCULATOR -> ConcreteCalculatorScreen(onTabSelected)
+                        CementTab.ORDERS -> OrdersDeliveryScreen(page.session, access, onTabSelected) {
+                            tab = CementTab.HOME
+                            flow.unauthorized(page.session)
+                        }
+                        CementTab.PROFILE -> ProfileScreen(page.session, flow, access, onTabSelected)
+                    }
+                } else {
+                    LaunchedEffect(page) { if (page == AccountPage.SignIn) tab = CementTab.HOME }
+                    AuthScreen(flow, access)
                 }
             }
         }
     }
 }
 
+internal class AccountSessionModel(application: Application) : AndroidViewModel(application) {
+    val flow = AccountFlow(AuthApi(), KeystoreSessionStore(application), viewModelScope)
+}
+
 @Composable
 private fun HomeScreen(onTabSelected: (CementTab) -> Unit) {
     GlassScreen(CementTab.HOME, onTabSelected, spacing = 22.dp) {
-        ScreenHeading("Главная", "CementFlow")
+        ScreenHeading("Главная", "Клинкер")
         RedGlassPanel(
             label = "Учебный прототип",
             title = "Бетон и цемент",
