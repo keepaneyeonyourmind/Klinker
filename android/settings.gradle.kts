@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CementFlow"
+rootProject.name = "Klinker"
 include(":app")

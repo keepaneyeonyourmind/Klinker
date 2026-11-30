@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HomeScreen(onTabSelected: (CementTab) -> Unit) {
     GlassScreen(CementTab.HOME, onTabSelected, spacing = 22.dp) {
-        ScreenHeading("Главная", "CementFlow")
+        ScreenHeading("Главная", "Клинкер")
         RedGlassPanel(
             label = "Учебный прототип",
             title = "Бетон и цемент",
